@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RutaSur Fleet &amp; Service</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, Arial, sans-serif; margin: 0; background: #f4f5f7; color: #222; }
+  header { background: #1f3a5f; color: #fff; padding: 14px 20px; }
+  header h1 { margin: 0; font-size: 20px; }
+  nav { display: flex; gap: 4px; padding: 12px 20px 0; flex-wrap: wrap; }
+  nav button { border: 0; padding: 9px 16px; background: #dde2ea; cursor: pointer; border-radius: 6px 6px 0 0; font-size: 15px; }
+  nav button.activa { background: #fff; font-weight: 600; }
+  main { background: #fff; margin: 0 20px 20px; padding: 18px; border-radius: 0 6px 6px 6px; max-width: 1100px; }
+  h2 { margin-top: 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { border-bottom: 1px solid #e3e6eb; padding: 8px; text-align: left; vertical-align: top; }
+  th { background: #f0f2f5; }
+  .acciones button { margin-right: 4px; }
+  button { cursor: pointer; padding: 6px 12px; border: 1px solid #b8bfca; background: #fff; border-radius: 4px; }
+  button.primario { background: #1f3a5f; color: #fff; border-color: #1f3a5f; }
+  button.peligro { color: #b3261e; border-color: #e0a6a2; }
+  form { background: #f7f8fa; border: 1px solid #e3e6eb; padding: 14px; border-radius: 6px; margin-bottom: 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  form label { display: flex; flex-direction: column; font-size: 13px; gap: 4px; }
+  form label.check { flex-direction: row; align-items: center; gap: 8px; }
+  input, select, textarea { padding: 7px; border: 1px solid #b8bfca; border-radius: 4px; font: inherit; }
+  .fila-botones { grid-column: 1 / -1; display: flex; gap: 8px; }
+  .barra { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 10px; flex-wrap: wrap; }
+  #mensaje { padding: 10px 14px; border-radius: 6px; margin-bottom: 14px; display: none; white-space: pre-line; }
+  #mensaje.ok { display: block; background: #e3f4e6; color: #1b5e20; }
+  #mensaje.error { display: block; background: #fde7e5; color: #8c1d18; }
+  .vacio { color: #777; padding: 12px 0; }
+  @media (max-width: 700px) { table { display: block; overflow-x: auto; } }
+</style>
+</head>
+<body>
+<header><h1>RutaSur Fleet &amp; Service</h1></header>
+<nav id="menu"></nav>
+<main>
+  <h2 id="titulo"></h2>
+  <div id="mensaje"></div>
+  <div class="barra">
+    <button class="primario" id="btnNuevo">+ Nuevo</button>
+    <label id="filtro" style="display:none; font-size:14px;">Mostrar:
+      <select id="filtroActiva">
+        <option value="">Todas</option>
+        <option value="true">Solo activas</option>
+        <option value="false">Solo inactivas</option>
+      </select>
+    </label>
+  </div>
+  <div id="formulario"></div>
+  <div id="tabla"></div>
+</main>
+
+<script>
+const ESTADOS = [['INGRESADA', 'Ingresada'], ['EN_REPARACION', 'En reparación'], ['FINALIZADA', 'Finalizada']];
+
+const RECURSOS = {
+  clientes: {
+    titulo: 'Clientes', singular: 'cliente',
+    campos: [
+      { name: 'rut', label: 'RUT (ej: 12345678-9)', type: 'text' },
+      { name: 'nombre', label: 'Nombre', type: 'text' },
+      { name: 'correo', label: 'Correo', type: 'email' },
+      { name: 'telefono', label: 'Teléfono (ej: +56912345678)', type: 'text' },
+    ],
+    columnas: [['id', 'ID'], ['rut', 'RUT'], ['nombre', 'Nombre'], ['correo', 'Correo'], ['telefono', 'Teléfono']],
+  },
+  categorias: {
+    titulo: 'Categorías de servicio', singular: 'categoría',
+    campos: [
+      { name: 'nombre', label: 'Nombre', type: 'text' },
+      { name: 'descripcion', label: 'Descripción', type: 'textarea' },
+      { name: 'activa', label: 'Activa', type: 'checkbox', defecto: true },
+    ],
+    columnas: [['id', 'ID'], ['nombre', 'Nombre'], ['descripcion', 'Descripción'], ['activa', 'Activa', v => v ? 'Sí' : 'No']],
+  },
+  vehiculos: {
+    titulo: 'Vehículos', singular: 'vehículo',
+    campos: [
+      { name: 'patente', label: 'Patente', type: 'text' },
+      { name: 'marca', label: 'Marca', type: 'text' },
+      { name: 'modelo', label: 'Modelo', type: 'text' },
+      { name: 'anio', label: 'Año (1960 a 2027)', type: 'number' },
+      { name: 'propietario', label: 'Propietario', type: 'select', desde: 'clientes', texto: c => c.nombre + ' (' + c.rut + ')' },
+    ],
+    columnas: [['id', 'ID'], ['patente', 'Patente'], ['marca', 'Marca'], ['modelo', 'Modelo'], ['anio', 'Año'], ['propietario_nombre', 'Propietario']],
+  },
+  ordenes: {
+    titulo: 'Órdenes de trabajo', singular: 'orden',
+    campos: [
+      { name: 'folio', label: 'Folio', type: 'text' },
+      { name: 'vehiculo', label: 'Vehículo', type: 'select', desde: 'vehiculos', texto: v => v.patente + ' - ' + v.marca + ' ' + v.modelo },
+      { name: 'categoria', label: 'Categoría', type: 'select', desde: 'categorias', texto: c => c.nombre + (c.activa ? '' : ' (inactiva)') },
+      { name: 'costo_total', label: 'Costo total', type: 'number', step: '0.01' },
+      { name: 'estado', label: 'Estado', type: 'select', opciones: ESTADOS, defecto: 'INGRESADA' },
+      { name: 'diagnostico', label: 'Diagnóstico (mín. 15 caracteres si es FINALIZADA)', type: 'textarea' },
+    ],
+    columnas: [['folio', 'Folio'], ['vehiculo_patente', 'Patente'], ['categoria_nombre', 'Categoría'], ['diagnostico', 'Diagnóstico'],
+               ['costo_total', 'Costo', v => '$' + Number(v).toLocaleString('es-CL')], ['estado', 'Estado'],
+               ['fecha_creacion', 'Creada', v => new Date(v).toLocaleDateString('es-CL')]],
+  },
+};
+
+let actual = 'clientes';
+let filas = [];
+let editandoId = null;
+
+const $ = id => document.getElementById(id);
+
+function el(tag, props, ...hijos) {
+  const e = document.createElement(tag);
+  Object.assign(e, props || {});
+  hijos.forEach(h => e.append(h));
+  return e;
+}
+
+async function api(metodo, url, cuerpo) {
+  const r = await fetch(url, {
+    method: metodo,
+    headers: { 'Content-Type': 'application/json' },
+    body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+  });
+  let data = null;
+  try { data = await r.json(); } catch (e) { /* sin cuerpo */ }
+  return { ok: r.ok, status: r.status, data };
+}
+
+function mostrarMensaje(texto, tipo) {
+  const m = $('mensaje');
+  m.className = tipo;
+  m.textContent = texto;
+  if (tipo === 'ok') setTimeout(() => { if (m.textContent === texto) m.className = ''; }, 4000);
+}
+
+function textoErrores(data) {
+  if (!data || typeof data !== 'object') return 'Ocurrió un error.';
+  if (data.error) return data.error;
+  return Object.entries(data)
+    .map(([campo, msg]) => campo + ': ' + (Array.isArray(msg) ? msg.join(' ') : msg))
+    .join('\n');
+}
+
+// ---------- Menú ----------
+function dibujarMenu() {
+  const menu = $('menu');
+  menu.replaceChildren();
+  Object.entries(RECURSOS).forEach(([clave, r]) => {
+    const b = el('button', { textContent: r.titulo, className: clave === actual ? 'activa' : '' });
+    b.onclick = () => { actual = clave; editandoId = null; $('mensaje').className = ''; mostrar(); };
+    menu.append(b);
+  });
+}
+
+// ---------- Tabla ----------
+async function cargarFilas() {
+  let url = '/api/' + actual + '/';
+  if (actual === 'categorias' && $('filtroActiva').value) url += '?activa=' + $('filtroActiva').value;
+  const res = await api('GET', url);
+  filas = res.ok ? res.data : [];
+  if (!res.ok) mostrarMensaje('No se pudo cargar la lista.', 'error');
+}
+
+function dibujarTabla() {
+  const r = RECURSOS[actual];
+  const cont = $('tabla');
+  cont.replaceChildren();
+  if (!filas.length) { cont.append(el('div', { className: 'vacio', textContent: 'No hay registros.' })); return; }
+
+  const thead = el('thead', {}, el('tr', {}, ...r.columnas.map(c => el('th', { textContent: c[1] })), el('th', { textContent: 'Acciones' })));
+  const tbody = el('tbody');
+  filas.forEach(f => {
+    const celdas = r.columnas.map(([campo, , formato]) => el('td', { textContent: formato ? formato(f[campo]) : f[campo] }));
+    const bEditar = el('button', { textContent: 'Editar' });
+    bEditar.onclick = () => abrirFormulario(f);
+    const bBorrar = el('button', { textContent: 'Eliminar', className: 'peligro' });
+    bBorrar.onclick = () => eliminar(f);
+    tbody.append(el('tr', {}, ...celdas, el('td', { className: 'acciones' }, bEditar, bBorrar)));
+  });
+  cont.append(el('table', {}, thead, tbody));
+}
+
+// ---------- Formulario ----------
+async function abrirFormulario(fila) {
+  const r = RECURSOS[actual];
+  editandoId = fila ? fila.id : null;
+  const form = el('form');
+
+  const entradas = {};
+  for (const c of r.campos) {
+    let input;
+    if (c.type === 'textarea') input = el('textarea', { rows: 3 });
+    else if (c.type === 'select') {
+      input = el('select');
+      let opciones = c.opciones;
+      if (c.desde) {
+        const res = await api('GET', '/api/' + c.desde + '/');
+        opciones = (res.ok ? res.data : []).map(o => [o.id, c.texto(o)]);
+      }
+      input.append(el('option', { value: '', textContent: '-- seleccione --' }));
+      opciones.forEach(([valor, texto]) => input.append(el('option', { value: valor, textContent: texto })));
+    } else {
+      input = el('input', { type: c.type });
+      if (c.step) input.step = c.step;
+    }
+
+    const valor = fila ? fila[c.name] : c.defecto;
+    if (c.type === 'checkbox') input.checked = !!valor;
+    else if (valor !== undefined && valor !== null) input.value = valor;
+
+    entradas[c.name] = input;
+    form.append(el('label', { className: c.type === 'checkbox' ? 'check' : '' }, ...(c.type === 'checkbox' ? [input, c.label] : [c.label, input])));
+  }
+
+  const bGuardar = el('button', { type: 'submit', className: 'primario', textContent: fila ? 'Guardar cambios' : 'Crear' });
+  const bCancelar = el('button', { type: 'button', textContent: 'Cancelar' });
+  bCancelar.onclick = cerrarFormulario;
+  form.append(el('div', { className: 'fila-botones' }, bGuardar, bCancelar));
+
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    const cuerpo = {};
+    r.campos.forEach(c => {
+      const e = entradas[c.name];
+      if (c.type === 'checkbox') cuerpo[c.name] = e.checked;
+      else if (c.type === 'number' && c.name === 'anio') cuerpo[c.name] = e.value === '' ? null : Number(e.value);
+      else if (c.type === 'select' && c.desde) cuerpo[c.name] = e.value === '' ? null : Number(e.value);
+      else cuerpo[c.name] = e.value;
+    });
+    const res = editandoId
+      ? await api('PUT', '/api/' + actual + '/' + editandoId + '/', cuerpo)
+      : await api('POST', '/api/' + actual + '/', cuerpo);
+    if (res.ok) {
+      mostrarMensaje(editandoId ? 'Cambios guardados.' : 'Registro creado correctamente.', 'ok');
+      cerrarFormulario();
+      await cargarFilas();
+      dibujarTabla();
+    } else {
+      mostrarMensaje('Error ' + res.status + '\n' + textoErrores(res.data), 'error');
+    }
+  };
+
+  $('formulario').replaceChildren(form);
+}
+
+function cerrarFormulario() { editandoId = null; $('formulario').replaceChildren(); }
+
+async function eliminar(fila) {
+  if (!confirm('¿Eliminar este ' + RECURSOS[actual].singular + '?')) return;
+  const res = await api('DELETE', '/api/' + actual + '/' + fila.id + '/');
+  if (res.ok) {
+    mostrarMensaje(res.data && res.data.message ? res.data.message : 'Eliminado.', 'ok');
+    await cargarFilas();
+    dibujarTabla();
+  } else {
+    mostrarMensaje('Error ' + res.status + '\n' + textoErrores(res.data), 'error');
+  }
+}
+
+// ---------- Pantalla ----------
+async function mostrar() {
+  dibujarMenu();
+  $('titulo').textContent = RECURSOS[actual].titulo;
+  $('filtro').style.display = actual === 'categorias' ? '' : 'none';
+  cerrarFormulario();
+  await cargarFilas();
+  dibujarTabla();
+}
+
+$('btnNuevo').onclick = () => abrirFormulario(null);
+$('filtroActiva').onchange = async () => { await cargarFilas(); dibujarTabla(); };
+mostrar();
+</script>
+</body>
+</html>
