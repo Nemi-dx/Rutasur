@@ -3,6 +3,7 @@
 ## Instalación
 
 ```bash
+pip install django djangorestframework mysqlclient
 pip install -r requirements.txt
 python manage.py migrate
 ```
